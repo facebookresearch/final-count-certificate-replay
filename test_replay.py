@@ -1,3 +1,8 @@
+# Copyright (c) Meta Platforms, Inc. and affiliates.
+#
+# This source code is licensed under the MIT license found in the
+# LICENSE file in the root directory of this source tree.
+
 """Exercise the standalone certificate verifier and integrity checks."""
 
 from __future__ import annotations
@@ -14,6 +19,13 @@ if TYPE_CHECKING:
     from . import replay
 else:
     replay = importlib.import_module(f"{__package__}.replay" if __package__ else "replay")
+
+
+def _has_copyright_header(source: bytes) -> bool:
+    first_lines = b"\n".join(source.split(b"\n", 16)[:16])
+    return (
+        b"Copyright" in first_lines and b"Meta Platforms, Inc. and affiliates" in first_lines
+    )
 
 
 class ReplayTest(unittest.TestCase):
@@ -116,6 +128,25 @@ class ReplayTest(unittest.TestCase):
         manifest["files"][0]["path"] = "../dual.json"
         with self.assertRaisesRegex(ValueError, "invalid or duplicate"):
             replay.manifest_rows(json.dumps(manifest).encode())
+
+    def test_packaged_sources_have_copyright(self) -> None:
+        for name, source in self.original.items():
+            if not name.endswith(".py"):
+                continue
+            with self.subTest(source=name):
+                self.assertTrue(_has_copyright_header(source))
+                first_line, _, rest = source.partition(b"\n")
+                self.assertTrue(_has_copyright_header(b"\n" * 15 + source))
+                for scenario, altered in (
+                    (
+                        "no Copyright",
+                        first_line.replace(b"Copyright", b"Notice") + b"\n" + rest,
+                    ),
+                    ("wrong holder", b"# Copyright (c) Example Corp.\n" + rest),
+                    ("line 17", b"\n" * 16 + source),
+                ):
+                    with self.subTest(scenario=scenario):
+                        self.assertFalse(_has_copyright_header(altered))
 
     def test_reader_docs_are_verified(self) -> None:
         for name in ("CODE_OF_CONDUCT.md", "CONTRIBUTING.md", "LICENSE"):
