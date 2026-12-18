@@ -1,0 +1,29 @@
+name: Final-count certificate
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  replay:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: '3.12'
+      - name: Verify and replay the committed reader offline
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 022
+          root=$(mktemp -d "$RUNNER_TEMP/final-count-reader.XXXXXXXX")
+          git -c tar.umask=0022 archive HEAD | tar -xf - -C "$root"
+          pin=$(git show HEAD:TREE.json | sha256sum)
+          pin=${pin%% *}
+          cd "$root"
+          unshare -Urn -- python3.12 -I -B replay.py verify --manifest-sha256 "$pin"
+          unshare -Urn -- python3.12 -I -B replay.py replay --manifest-sha256 "$pin"
+          unshare -Urn -- env PYTHONNOUSERSITE=1 python3.12 -B -m unittest -v test_replay
+          unshare -Urn -- python3.12 -I -B replay.py verify --manifest-sha256 "$pin"
